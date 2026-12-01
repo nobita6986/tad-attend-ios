@@ -1,4 +1,4 @@
-name: iOS CI (TAD Attend)
+name: iOS CI (HR chấm công)
 
 # Chỉ build & xuất file cài đặt .ipa dưới dạng artifact để tải về máy local.
 # KHÔNG đẩy TestFlight / App Store, KHÔNG tạo GitHub Release (repo public).
@@ -157,7 +157,7 @@ jobs:
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/${APP_NAME}.app"
           test -d "$APP_PATH"
           cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -qry "../artifacts/TAD-Attend-${{ steps.version.outputs.tag }}-unsigned.ipa" Payload)
+          (cd build/ipa && zip -qry "../artifacts/HRP-Attend-${{ steps.version.outputs.tag }}-unsigned.ipa" Payload)
           shasum -a 256 build/artifacts/*
 
       # ======================= Mode 2: signed .ipa (Ad Hoc / Development) =======================
@@ -175,7 +175,7 @@ jobs:
         if: steps.check_secrets.outputs.configured == 'true'
         id: signing
         run: |
-          KEYCHAIN_PATH="$RUNNER_TEMP/tad-signing.keychain-db"
+          KEYCHAIN_PATH="$RUNNER_TEMP/hrp-signing.keychain-db"
           KEYCHAIN_PASS="$(uuidgen)"
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
@@ -215,7 +215,7 @@ jobs:
       - name: Archive & export signed .ipa
         if: steps.check_secrets.outputs.configured == 'true'
         run: |
-          ARCHIVE_PATH="$RUNNER_TEMP/TADAttend.xcarchive"
+          ARCHIVE_PATH="$RUNNER_TEMP/HRPAttend.xcarchive"
           EXPORT_DIR="$RUNNER_TEMP/export"
           EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
           cat > "$EXPORT_PLIST" <<EOF
@@ -251,7 +251,7 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_uuid }}"
           xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportOptionsPlist "$EXPORT_PLIST" -exportPath "$EXPORT_DIR"
           FOUND_IPA=$(find "$EXPORT_DIR" -name "*.ipa" | head -n 1)
-          cp "$FOUND_IPA" "build/artifacts/TAD-Attend-${{ steps.version.outputs.tag }}-${{ steps.signing.outputs.method }}.ipa"
+          cp "$FOUND_IPA" "build/artifacts/HRP-Attend-${{ steps.version.outputs.tag }}-${{ steps.signing.outputs.method }}.ipa"
           shasum -a 256 build/artifacts/*
 
       - name: Upload .ipa artifacts
@@ -265,5 +265,5 @@ jobs:
       - name: Clean up keychain
         if: always() && steps.check_secrets.outputs.configured == 'true'
         run: |
-          security delete-keychain "$RUNNER_TEMP/tad-signing.keychain-db" || true
+          security delete-keychain "$RUNNER_TEMP/hrp-signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision" || true
