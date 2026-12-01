@@ -2,6 +2,10 @@ import XCTest
 @testable import FaceAttendance
 
 final class FaceAttendanceTests: XCTestCase {
+    func testAppDisplayName() {
+        XCTAssertEqual(TADTheme.appDisplayName, "HR chấm công")
+    }
+
     func testHardwareIDFormat() {
         let id = HardwareIDStore.generate()
         XCTAssertTrue(id.hasPrefix("IOS-"))

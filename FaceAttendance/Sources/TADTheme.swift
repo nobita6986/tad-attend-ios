@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 
 enum TADTheme {
+    /// User-facing app display name shown in Kiosk header & iOS Home Screen
+    static let appDisplayName = "HR chấm công"
+
     /// TAD Brand Emerald — high-contrast in both Light & Dark appearances
     static let brand = Color(red: 0.07, green: 0.44, blue: 0.24)
     static let brandLight = Color(red: 0.14, green: 0.58, blue: 0.34)

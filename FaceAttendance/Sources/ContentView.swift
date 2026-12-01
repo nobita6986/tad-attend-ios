@@ -215,7 +215,7 @@ struct ContentView: View {
                             .strokeBorder(Color(.separator).opacity(0.25), lineWidth: 0.5)
                     )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("TAD Attend")
+                    Text(TADTheme.appDisplayName)
                         .font(.headline)
                     Text(kioskSubtitle)
                         .font(.caption)
