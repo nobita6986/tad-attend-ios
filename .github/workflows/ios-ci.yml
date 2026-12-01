@@ -1,4 +1,4 @@
-name: iOS CI (TAD Attend)
+name: iOS CI (HR chấm công)
 
 # Chỉ build & xuất file cài đặt .ipa dưới dạng artifact để tải về máy local.
 # KHÔNG đẩy TestFlight / App Store, KHÔNG tạo GitHub Release (repo public).
@@ -157,7 +157,7 @@ jobs:
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/${APP_NAME}.app"
           test -d "$APP_PATH"
           cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -qry "../artifacts/TAD-Attend-${{ steps.version.outputs.tag }}-unsigned.ipa" Payload)
+          (cd build/ipa && zip -qry "../artifacts/HRP-Attend-${{ steps.version.outputs.tag }}-unsigned.ipa" Payload)
           shasum -a 256 build/artifacts/*
 
       # ======================= Mode 2: signed .ipa (Ad Hoc / Development) =======================
@@ -175,13 +175,13 @@ jobs:
         if: steps.check_secrets.outputs.configured == 'true'
         id: signing
         run: |
-          KEYCHAIN_PATH="$RUNNER_TEMP/tad-signing.keychain-db"
+          KEYCHAIN_PATH="$RUNNER_TEMP/hrp-signing.keychain-db"
           KEYCHAIN_PASS="$(uuidgen)"
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
           PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
-          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | tr -d '\r\n' | base64 --decode > "$PROFILE_PATH"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
@@ -194,8 +194,9 @@ jobs:
           APP_ID=$(/usr/libexec/PlistBuddy -c "Print Entitlements:application-identifier" "$PROFILE_PLIST")
           BUNDLE_ID="${APP_ID#${TEAM_ID}.}"
           if ! /usr/libexec/PlistBuddy -c "Print ProvisionedDevices" "$PROFILE_PLIST" >/dev/null 2>&1; then
-            echo "::error::Provisioning profile không chứa UDID thiết bị (App Store profile?). Cần profile Development hoặc Ad Hoc."
-            exit 1
+            echo "::notice::APPLE_PROVISIONING_PROFILE_BASE64 là App Store Connect profile — bỏ qua bước ký Ad Hoc/Development ở PR CI (dùng workflow 'iOS CI Release (TestFlight)' để đẩy TestFlight)."
+            echo "can_export_adhoc=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if [ "$(/usr/libexec/PlistBuddy -c 'Print Entitlements:get-task-allow' "$PROFILE_PLIST" 2>/dev/null)" = "true" ]; then
             METHOD=development; IDENTITY="Apple Development"
@@ -206,6 +207,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print ProvisionedDevices" "$PROFILE_PLIST" | sed 's/^/  device: /' | grep -v '[{}]' || true
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          echo "can_export_adhoc=true" >> "$GITHUB_OUTPUT"
           echo "profile_uuid=$PROFILE_UUID" >> "$GITHUB_OUTPUT"
           echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
           echo "bundle_id=$BUNDLE_ID" >> "$GITHUB_OUTPUT"
@@ -213,9 +215,9 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
 
       - name: Archive & export signed .ipa
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.check_secrets.outputs.configured == 'true' && steps.signing.outputs.can_export_adhoc == 'true'
         run: |
-          ARCHIVE_PATH="$RUNNER_TEMP/TADAttend.xcarchive"
+          ARCHIVE_PATH="$RUNNER_TEMP/HRPAttend.xcarchive"
           EXPORT_DIR="$RUNNER_TEMP/export"
           EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
           cat > "$EXPORT_PLIST" <<EOF
@@ -251,7 +253,7 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_uuid }}"
           xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportOptionsPlist "$EXPORT_PLIST" -exportPath "$EXPORT_DIR"
           FOUND_IPA=$(find "$EXPORT_DIR" -name "*.ipa" | head -n 1)
-          cp "$FOUND_IPA" "build/artifacts/TAD-Attend-${{ steps.version.outputs.tag }}-${{ steps.signing.outputs.method }}.ipa"
+          cp "$FOUND_IPA" "build/artifacts/HRP-Attend-${{ steps.version.outputs.tag }}-${{ steps.signing.outputs.method }}.ipa"
           shasum -a 256 build/artifacts/*
 
       - name: Upload .ipa artifacts
@@ -265,5 +267,5 @@ jobs:
       - name: Clean up keychain
         if: always() && steps.check_secrets.outputs.configured == 'true'
         run: |
-          security delete-keychain "$RUNNER_TEMP/tad-signing.keychain-db" || true
+          security delete-keychain "$RUNNER_TEMP/hrp-signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision" || true

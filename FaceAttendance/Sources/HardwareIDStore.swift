@@ -4,7 +4,7 @@ import Security
 /// Generates and persists a fixed hardware ID (`IOS-XXXX-XXXX-XXXX-XXXX`) in Keychain
 /// so the iPhone is permanently recognized by the backend across app restarts.
 enum HardwareIDStore {
-    private static let service = "vn.tad.attend"
+    private static let service = "vn.hrp.attend"
     private static let account = "device_hardware_id"
 
     static func loadOrCreate() -> String {
