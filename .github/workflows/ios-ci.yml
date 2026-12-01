@@ -180,8 +180,8 @@ jobs:
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
           PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
-          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | tr -d '\r\n' | base64 --decode > "$PROFILE_PATH"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
@@ -194,8 +194,9 @@ jobs:
           APP_ID=$(/usr/libexec/PlistBuddy -c "Print Entitlements:application-identifier" "$PROFILE_PLIST")
           BUNDLE_ID="${APP_ID#${TEAM_ID}.}"
           if ! /usr/libexec/PlistBuddy -c "Print ProvisionedDevices" "$PROFILE_PLIST" >/dev/null 2>&1; then
-            echo "::error::Provisioning profile không chứa UDID thiết bị (App Store profile?). Cần profile Development hoặc Ad Hoc."
-            exit 1
+            echo "::notice::APPLE_PROVISIONING_PROFILE_BASE64 là App Store Connect profile — bỏ qua bước ký Ad Hoc/Development ở PR CI (dùng workflow 'iOS CI Release (TestFlight)' để đẩy TestFlight)."
+            echo "can_export_adhoc=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if [ "$(/usr/libexec/PlistBuddy -c 'Print Entitlements:get-task-allow' "$PROFILE_PLIST" 2>/dev/null)" = "true" ]; then
             METHOD=development; IDENTITY="Apple Development"
@@ -206,6 +207,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print ProvisionedDevices" "$PROFILE_PLIST" | sed 's/^/  device: /' | grep -v '[{}]' || true
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          echo "can_export_adhoc=true" >> "$GITHUB_OUTPUT"
           echo "profile_uuid=$PROFILE_UUID" >> "$GITHUB_OUTPUT"
           echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
           echo "bundle_id=$BUNDLE_ID" >> "$GITHUB_OUTPUT"
@@ -213,7 +215,7 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
 
       - name: Archive & export signed .ipa
-        if: steps.check_secrets.outputs.configured == 'true'
+        if: steps.check_secrets.outputs.configured == 'true' && steps.signing.outputs.can_export_adhoc == 'true'
         run: |
           ARCHIVE_PATH="$RUNNER_TEMP/HRPAttend.xcarchive"
           EXPORT_DIR="$RUNNER_TEMP/export"
