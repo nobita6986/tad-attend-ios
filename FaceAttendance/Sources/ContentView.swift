@@ -103,6 +103,17 @@ struct ContentView: View {
     @State private var copiedHardwareID = false
     @State private var showAdvancedConfig = false
 
+    private enum InputField: Hashable {
+        case empCode
+        case empName
+        case empDept
+        case deviceName
+        case serverURL
+        case newToken
+    }
+
+    @FocusState private var focusedField: InputField?
+
     // Direct enrollment form state
     @State private var enrollMode = "existing" // "existing" | "create"
     @State private var selectedEmployeeID: Int?
@@ -138,6 +149,7 @@ struct ContentView: View {
         .tint(TADTheme.brand)
         .task { await coordinator.connect() }
         .onChange(of: selectedTab) { newValue in
+            dismissKeyboard()
             if newValue != 1 { coordinator.cancelEnrollment() }
             if newValue == 1 && adminUnlocked {
                 Task {
@@ -151,6 +163,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background {
+                dismissKeyboard()
                 adminUnlocked = false
                 enteredPIN = ""
                 firstSetupPIN = ""
@@ -158,6 +171,11 @@ struct ContentView: View {
                 coordinator.cancelEnrollment()
             }
         }
+    }
+
+    private func dismissKeyboard() {
+        focusedField = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     @ViewBuilder
@@ -636,14 +654,23 @@ struct ContentView: View {
                         } else {
                             VStack(spacing: 10) {
                                 TextField("Mã nhân viên (tự sinh)", text: $newEmpCode)
+                                    .focused($focusedField, equals: .empCode)
+                                    .submitLabel(.next)
+                                    .onSubmit { focusedField = .empName }
                                     .textInputAutocapitalization(.characters)
                                     .autocorrectionDisabled()
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 TextField("Họ và tên nhân viên *", text: $newEmpName)
+                                    .focused($focusedField, equals: .empName)
+                                    .submitLabel(.next)
+                                    .onSubmit { focusedField = .empDept }
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 TextField("Bộ phận (tùy chọn)", text: $newEmpDept)
+                                    .focused($focusedField, equals: .empDept)
+                                    .submitLabel(.done)
+                                    .onSubmit { dismissKeyboard() }
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
@@ -737,6 +764,23 @@ struct ContentView: View {
                     .background(TADTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .padding(16)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    dismissKeyboard()
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: enrollMode) { _ in
+                dismissKeyboard()
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Xong") {
+                        dismissKeyboard()
+                    }
+                    .fontWeight(.semibold)
+                }
             }
             .background(TADTheme.canvas.ignoresSafeArea())
             .navigationTitle("Đăng ký khuôn mặt")
@@ -765,6 +809,7 @@ struct ContentView: View {
     }
 
     private func startEnrollment() {
+        dismissKeyboard()
         let req = DirectEnrollmentRequest(
             mode: enrollMode,
             employeeID: enrollMode == "existing" ? selectedEmployeeID : nil,
@@ -856,8 +901,12 @@ struct ContentView: View {
                 // Section 2: Self-Service Device Registration
                 Section {
                     TextField("Tên máy chấm công (VD: Máy cổng chính)", text: $deviceNameInput)
+                        .focused($focusedField, equals: .deviceName)
+                        .submitLabel(.done)
+                        .onSubmit { dismissKeyboard() }
 
                     Button {
+                        dismissKeyboard()
                         UserDefaults.standard.set(serverURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "baseURL")
                         Task { await coordinator.requestDeviceRegistration(deviceName: deviceNameInput) }
                     } label: {
@@ -935,11 +984,18 @@ struct ContentView: View {
                             .controlSize(.small)
                         }
                         TextField("Địa chỉ máy chủ", text: $serverURL)
+                            .focused($focusedField, equals: .serverURL)
+                            .submitLabel(.done)
+                            .onSubmit { dismissKeyboard() }
                             .keyboardType(.URL)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                         SecureField("Mã kết nối dự phòng", text: $newToken)
+                            .focused($focusedField, equals: .newToken)
+                            .submitLabel(.done)
+                            .onSubmit { dismissKeyboard() }
                         Button("Lưu & Kết nối lại") {
+                            dismissKeyboard()
                             UserDefaults.standard.set(serverURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "baseURL")
                             if !newToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 DeviceTokenStore.save(newToken.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -954,6 +1010,16 @@ struct ContentView: View {
                             coordinator.deviceInfo = nil
                         }
                     }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Xong") {
+                        dismissKeyboard()
+                    }
+                    .fontWeight(.semibold)
                 }
             }
             .navigationTitle("Cấu hình thiết bị")
