@@ -4,7 +4,7 @@
 
 > **Tài liệu bàn giao cho T1-iOS**: xem chi tiết tại [HANDOVER.md](./HANDOVER.md).
 
-## Tính năng chính (v1.3.3 · build 7)
+## Tính năng chính (v1.3.4 · build 11)
 - **Nhận diện khuôn mặt on-device SFace (Core ML)**: chuyển đổi tự động từ OpenCV Zoo `face_recognition_sface_2021dec.onnx` sang `FaceEmbedding.mlpackage` trong CI (chạy trên Apple Neural Engine, độ tương đồng `cosine >= 0.999` và tương thích 100% với bản Android).
 - **Liveness tự nhiên (ARKit)**: phát hiện chớp mắt hoặc quay nhẹ đầu ±9° theo hệ tọa độ tương đối với camera (trục portrait `columns.2.y`), tự động chụp lại tối đa 5 khung hình trong 3 giây.
 - **GPS Geofencing & Xác thực trụ sở**:

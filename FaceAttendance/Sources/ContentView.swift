@@ -3,16 +3,95 @@ import CoreLocation
 import SwiftUI
 import UIKit
 
-struct ARCameraPreview: UIViewRepresentable {
-    let session: ARSession
-    func makeUIView(context: Context) -> ARSCNView {
+/// Maintains a single `ARSCNView` bound to the shared `ARSession` so Kiosk and Enrollment
+/// tabs never attach two live `ARSCNView` instances to the same `ARSession` simultaneously.
+@MainActor
+final class SharedARPreviewStore {
+    private(set) var existingPreviewView: ARSCNView?
+
+    func previewView(for session: ARSession) -> ARSCNView {
+        if let existing = existingPreviewView {
+            if existing.session !== session {
+                existing.session = session
+            }
+            return existing
+        }
         let view = ARSCNView(frame: .zero)
         view.session = session
         view.automaticallyUpdatesLighting = true
         view.backgroundColor = .black
+        existingPreviewView = view
         return view
     }
-    func updateUIView(_ uiView: ARSCNView, context: Context) {}
+}
+
+final class ARPreviewHostView: UIView {
+    weak var hostedARView: ARSCNView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func attach(_ arView: ARSCNView) {
+        if arView.superview !== self {
+            arView.removeFromSuperview()
+            arView.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(arView)
+            NSLayoutConstraint.activate([
+                arView.topAnchor.constraint(equalTo: topAnchor),
+                arView.bottomAnchor.constraint(equalTo: bottomAnchor),
+                arView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                arView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            ])
+        }
+        hostedARView = arView
+        arView.isPlaying = true
+        setNeedsLayout()
+    }
+
+    func detachIfHosted(_ arView: ARSCNView) {
+        if arView.superview === self {
+            arView.removeFromSuperview()
+        }
+        if hostedARView === arView {
+            hostedARView = nil
+        }
+    }
+}
+
+struct ARCameraPreview: UIViewRepresentable {
+    let session: ARSession
+    let store: SharedARPreviewStore
+    let isActive: Bool
+
+    func makeUIView(context: Context) -> ARPreviewHostView {
+        let host = ARPreviewHostView(frame: .zero)
+        if isActive {
+            host.attach(store.previewView(for: session))
+        }
+        return host
+    }
+
+    func updateUIView(_ uiView: ARPreviewHostView, context: Context) {
+        if isActive {
+            uiView.attach(store.previewView(for: session))
+        } else if let existing = store.existingPreviewView {
+            uiView.detachIfHosted(existing)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: ARPreviewHostView, coordinator: ()) {
+        if let arView = uiView.hostedARView, arView.superview === uiView {
+            arView.removeFromSuperview()
+        }
+        uiView.hostedARView = nil
+    }
 }
 
 struct ContentView: View {
@@ -23,6 +102,17 @@ struct ContentView: View {
     @State private var newToken = ""
     @State private var copiedHardwareID = false
     @State private var showAdvancedConfig = false
+
+    private enum InputField: Hashable {
+        case empCode
+        case empName
+        case empDept
+        case deviceName
+        case serverURL
+        case newToken
+    }
+
+    @FocusState private var focusedField: InputField?
 
     // Direct enrollment form state
     @State private var enrollMode = "existing" // "existing" | "create"
@@ -59,6 +149,7 @@ struct ContentView: View {
         .tint(TADTheme.brand)
         .task { await coordinator.connect() }
         .onChange(of: selectedTab) { newValue in
+            dismissKeyboard()
             if newValue != 1 { coordinator.cancelEnrollment() }
             if newValue == 1 && adminUnlocked {
                 Task {
@@ -72,6 +163,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background {
+                dismissKeyboard()
                 adminUnlocked = false
                 enteredPIN = ""
                 firstSetupPIN = ""
@@ -81,34 +173,43 @@ struct ContentView: View {
         }
     }
 
+    private func dismissKeyboard() {
+        focusedField = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     @ViewBuilder
     private func gated<V: View>(_ view: V) -> some View {
-        if adminUnlocked { view } else { adminGate }
+        NavigationStack {
+            if adminUnlocked {
+                view
+            } else {
+                adminGate
+            }
+        }
     }
 
     // MARK: - Admin PIN Gate (Apple HIG 6-Digit Keypad)
 
     private var adminGate: some View {
-        NavigationStack {
-            PINPadView(
-                title: pinGateTitle,
-                subtitle: pinGateSubtitle,
-                errorMessage: pinError,
-                digitsCount: enteredPIN.count,
-                onDigit: handlePINDigit,
-                onDelete: handlePINDelete
-            )
-            .navigationTitle("Quyền quản trị")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if isConfirmingNewPIN {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Nhập lại") {
-                            isConfirmingNewPIN = false
-                            firstSetupPIN = ""
-                            enteredPIN = ""
-                            pinError = ""
-                        }
+        PINPadView(
+            title: pinGateTitle,
+            subtitle: pinGateSubtitle,
+            errorMessage: pinError,
+            digitsCount: enteredPIN.count,
+            onDigit: handlePINDigit,
+            onDelete: handlePINDelete
+        )
+        .navigationTitle("Quyền quản trị")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isConfirmingNewPIN {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Nhập lại") {
+                        isConfirmingNewPIN = false
+                        firstSetupPIN = ""
+                        enteredPIN = ""
+                        pinError = ""
                     }
                 }
             }
@@ -230,7 +331,11 @@ struct ContentView: View {
 
             // Edge-to-edge rounded biometric camera stage
             ZStack {
-                ARCameraPreview(session: coordinator.tracker.session)
+                ARCameraPreview(
+                    session: coordinator.tracker.session,
+                    store: coordinator.arPreviewStore,
+                    isActive: selectedTab == 0
+                )
                 CameraGuideOverlay(
                     state: coordinator.visualState,
                     isOutsideGeofence: coordinator.isOutsideGeofence
@@ -483,8 +588,7 @@ struct ContentView: View {
     // MARK: - Direct Enrollment Tab
 
     private var enrollmentView: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(spacing: 16) {
                     // Step 1: Select or Create Employee
                     VStack(alignment: .leading, spacing: 14) {
@@ -550,14 +654,23 @@ struct ContentView: View {
                         } else {
                             VStack(spacing: 10) {
                                 TextField("Mã nhân viên (tự sinh)", text: $newEmpCode)
+                                    .focused($focusedField, equals: .empCode)
+                                    .submitLabel(.next)
+                                    .onSubmit { focusedField = .empName }
                                     .textInputAutocapitalization(.characters)
                                     .autocorrectionDisabled()
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 TextField("Họ và tên nhân viên *", text: $newEmpName)
+                                    .focused($focusedField, equals: .empName)
+                                    .submitLabel(.next)
+                                    .onSubmit { focusedField = .empDept }
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 TextField("Bộ phận (tùy chọn)", text: $newEmpDept)
+                                    .focused($focusedField, equals: .empDept)
+                                    .submitLabel(.done)
+                                    .onSubmit { dismissKeyboard() }
                                     .padding(12)
                                     .background(TADTheme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
@@ -595,7 +708,11 @@ struct ContentView: View {
                         .disabled(!canStartEnrollment)
                     }
                     .padding(16)
-                    .background(TADTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(TADTheme.card)
+                            .onTapGesture { dismissKeyboard() }
+                    }
 
                     // Step 2: Live Biometric Capture Stage
                     VStack(alignment: .leading, spacing: 12) {
@@ -619,7 +736,11 @@ struct ContentView: View {
                         }
 
                         ZStack {
-                            ARCameraPreview(session: coordinator.tracker.session)
+                            ARCameraPreview(
+                                session: coordinator.tracker.session,
+                                store: coordinator.arPreviewStore,
+                                isActive: selectedTab == 1 && adminUnlocked
+                            )
                             CameraGuideOverlay(
                                 state: coordinator.enrollmentCount > 0 ? .liveness : .idle,
                                 isOutsideGeofence: false,
@@ -644,13 +765,33 @@ struct ContentView: View {
                         .buttonStyle(.bordered)
                     }
                     .padding(16)
-                    .background(TADTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(TADTheme.card)
+                            .onTapGesture { dismissKeyboard() }
+                    }
                 }
                 .padding(16)
             }
-            .background(TADTheme.canvas.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: enrollMode) { _ in
+                dismissKeyboard()
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Xong") {
+                        dismissKeyboard()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .background {
+                TADTheme.canvas
+                    .ignoresSafeArea()
+                    .onTapGesture { dismissKeyboard() }
+            }
             .navigationTitle("Đăng ký khuôn mặt")
-        }
     }
 
     private var selectedEmployeeLabel: String {
@@ -676,6 +817,7 @@ struct ContentView: View {
     }
 
     private func startEnrollment() {
+        dismissKeyboard()
         let req = DirectEnrollmentRequest(
             mode: enrollMode,
             employeeID: enrollMode == "existing" ? selectedEmployeeID : nil,
@@ -699,8 +841,7 @@ struct ContentView: View {
     }
 
     private var settingsView: some View {
-        NavigationStack {
-            Form {
+        Form {
                 // Section 1: Mandatory Branch HQ Location Verification
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -768,8 +909,12 @@ struct ContentView: View {
                 // Section 2: Self-Service Device Registration
                 Section {
                     TextField("Tên máy chấm công (VD: Máy cổng chính)", text: $deviceNameInput)
+                        .focused($focusedField, equals: .deviceName)
+                        .submitLabel(.done)
+                        .onSubmit { dismissKeyboard() }
 
                     Button {
+                        dismissKeyboard()
                         UserDefaults.standard.set(serverURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "baseURL")
                         Task { await coordinator.requestDeviceRegistration(deviceName: deviceNameInput) }
                     } label: {
@@ -847,11 +992,18 @@ struct ContentView: View {
                             .controlSize(.small)
                         }
                         TextField("Địa chỉ máy chủ", text: $serverURL)
+                            .focused($focusedField, equals: .serverURL)
+                            .submitLabel(.done)
+                            .onSubmit { dismissKeyboard() }
                             .keyboardType(.URL)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                         SecureField("Mã kết nối dự phòng", text: $newToken)
+                            .focused($focusedField, equals: .newToken)
+                            .submitLabel(.done)
+                            .onSubmit { dismissKeyboard() }
                         Button("Lưu & Kết nối lại") {
+                            dismissKeyboard()
                             UserDefaults.standard.set(serverURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "baseURL")
                             if !newToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 DeviceTokenStore.save(newToken.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -868,7 +1020,16 @@ struct ContentView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Xong") {
+                        dismissKeyboard()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
             .navigationTitle("Cấu hình thiết bị")
-        }
     }
 }
