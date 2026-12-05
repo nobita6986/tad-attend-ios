@@ -1,9 +1,32 @@
+import ARKit
 import XCTest
 @testable import FaceAttendance
 
 final class FaceAttendanceTests: XCTestCase {
     func testAppDisplayName() {
         XCTAssertEqual(TADTheme.appDisplayName, "HR chấm công")
+    }
+
+    @MainActor
+    func testSharedARPreviewStoreReusesSingleViewAcrossHosts() {
+        let session = ARSession()
+        let store = SharedARPreviewStore()
+        let first = store.previewView(for: session)
+        let second = store.previewView(for: session)
+        XCTAssertTrue(first === second, "Must reuse a single ARSCNView for the shared ARSession")
+
+        let kioskHost = ARPreviewHostView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+        let enrollHost = ARPreviewHostView(frame: CGRect(x: 0, y: 0, width: 320, height: 290))
+
+        kioskHost.attach(first)
+        XCTAssertTrue(first.superview === kioskHost)
+
+        enrollHost.attach(second)
+        XCTAssertTrue(first.superview === enrollHost)
+
+        // Stale detach from kiosk host must not detach from the new active enrollment host
+        kioskHost.detachIfHosted(first)
+        XCTAssertTrue(first.superview === enrollHost)
     }
 
     func testHardwareIDFormat() {

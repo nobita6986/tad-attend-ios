@@ -44,6 +44,7 @@ final class RecognitionCoordinator: ObservableObject {
     let hardwareID = HardwareIDStore.loadOrCreate()
     let tracker = FaceTrackingService()
     let locationService = LocationService()
+    let arPreviewStore = SharedARPreviewStore()
 
     private let api = APIClient()
     private let offlineStore = OfflineQueueStore()

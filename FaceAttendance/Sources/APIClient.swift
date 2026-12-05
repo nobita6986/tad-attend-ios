@@ -106,12 +106,15 @@ final class APIClient {
     }
 
     func roster(modelID: String, version: String) async throws -> [EnrolledPerson] {
-        var components = URLComponents(url: try request("roster").url!, resolvingAgainstBaseURL: false)!
+        var req = try request("roster")
+        guard let reqURL = req.url,
+              var components = URLComponents(url: reqURL, resolvingAgainstBaseURL: false) else {
+            throw AppError.notConfigured
+        }
         components.queryItems = [
             URLQueryItem(name: "model_id", value: modelID),
             URLQueryItem(name: "model_version", value: version),
         ]
-        var req = try request("roster")
         req.url = components.url
         return try await send(req, RosterResponse.self).employees
     }
