@@ -708,7 +708,11 @@ struct ContentView: View {
                         .disabled(!canStartEnrollment)
                     }
                     .padding(16)
-                    .background(TADTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(TADTheme.card)
+                            .onTapGesture { dismissKeyboard() }
+                    }
 
                     // Step 2: Live Biometric Capture Stage
                     VStack(alignment: .leading, spacing: 12) {
@@ -761,13 +765,13 @@ struct ContentView: View {
                         .buttonStyle(.bordered)
                     }
                     .padding(16)
-                    .background(TADTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(TADTheme.card)
+                            .onTapGesture { dismissKeyboard() }
+                    }
                 }
                 .padding(16)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    dismissKeyboard()
-                }
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: enrollMode) { _ in
@@ -782,7 +786,11 @@ struct ContentView: View {
                     .fontWeight(.semibold)
                 }
             }
-            .background(TADTheme.canvas.ignoresSafeArea())
+            .background {
+                TADTheme.canvas
+                    .ignoresSafeArea()
+                    .onTapGesture { dismissKeyboard() }
+            }
             .navigationTitle("Đăng ký khuôn mặt")
     }
 
